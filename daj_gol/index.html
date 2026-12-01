@@ -13,6 +13,7 @@ html,body{box-sizing:border-box;height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--px);display:flex;align-items:center;justify-content:center;padding-block:12px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .stage{position:relative;width:min(100%,520px,calc(66vh - 20px));width:min(100%,520px,calc(66dvh - 20px));aspect-ratio:2/3;container-type:inline-size;outline:3px solid #2a3566;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
 .stage>*{--u:.5556cqw}
+#cn{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #cv{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none;background:#161d3f}
 .hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;gap:calc(var(--u)*3);padding:calc(var(--u)*3) calc(var(--u)*5);background:rgba(10,15,36,.8);color:var(--gold);font-size:calc(var(--u)*5);pointer-events:none}
 .pips{display:flex;gap:calc(var(--u)*2)}
@@ -75,6 +76,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--px);displa
 
 <main class="stage" id="stage">
   <canvas id="cv" width="180" height="270" aria-label="Игра пенала"></canvas>
+  <canvas id="cn" aria-hidden="true"></canvas>
   <div class="hud" id="hud" hidden><span id="hShot"></span><span class="pips" id="pips"></span><button id="bMute" type="button">ЗВУК: ДА</button></div>
   <div class="hint" id="hint" hidden></div>
   <div class="banner" id="banner" hidden></div>
@@ -126,7 +128,7 @@ const CFG={
   ticketGreeting:"ЛУКА СЛАВИ 7. РОЂЕНДАН!",            // text on the side of the ticket, shown exactly as written
   date:"Субота, 14. новембар, 2026.", time:"16:00 - 20:00", place:"Балон Бубамара, Улцињска 25",
   phone:"06х ххх ххх",
-  note:"Потврди свој долазак на: 064/11 33 554",
+  note:"Потврди свој долазак на 064/1133 55 44",
   shirt:"#e63946", shorts:"#f4f1de", shots:3
 };
 
@@ -172,13 +174,23 @@ function toName(v){
   let out='';
   for(const ch of v.toUpperCase()){                                                    // Latin stays Latin, Cyrillic stays Cyrillic: no transliteration
     if(!GLY[ch])continue;
-    if(out.length>=5||nw(out+ch)>22)break;                                               // the jersey is 24px wide
+    if(out.length>=5)break;                                               // the jersey is 24px wide
     out+=ch;
   }
   return out;
 }
-function drawName(t,cx,y,col){let x=cx-Math.floor(nw(t)/2);
-  for(const ch of t){const g=GLY[ch],up=g.length-5;g.forEach((row,j)=>{for(let i=0;i<row.length;i++)if(row[i]==='1')R(x+i,y+j-up,1,1,col)});x+=g[0].length+1}}
+// the jersey name is drawn on a second, full-resolution canvas laid over the pixel canvas, so it is smooth, normal text
+const cn=$('cn'),cx2=cn.getContext('2d');let nameJob=null;
+function drawName(t,cx,y,col){nameJob=t?{t,cx,y,col}:null}
+function paintName(){
+  const k=Math.max(1,Math.round(cv.clientWidth*(window.devicePixelRatio||1)/W)),pw=W*k,ph=H*k;
+  if(cn.width!==pw||cn.height!==ph){cn.width=pw;cn.height=ph}
+  cx2.clearRect(0,0,pw,ph);if(!nameJob)return;
+  const j=nameJob;cx2.save();cx2.scale(k,k);
+  cx2.font='bold 7.5px Arial,Helvetica,Roboto,sans-serif';cx2.textAlign='center';cx2.textBaseline='alphabetic';cx2.fillStyle=j.col;
+  const w=cx2.measureText(j.t).width,sx=w>22?22/w:1;
+  cx2.translate(j.cx,j.y+5.6);cx2.scale(sx,1);cx2.fillText(j.t,0,0);cx2.restore();
+}
 const lum=h=>{const v=parseInt(h.slice(1),16);return .3*(v>>16)+.59*((v>>8)&255)+.11*(v&255)};
 
 // crowd
@@ -201,6 +213,9 @@ const ball={x:BX,y:BY,gy:BY,s:13,vx:0,vy:0,g:0},parts=[];
 function keeperPlan(tx,ty){
   const side=Math.abs(tx-90)<8?(Math.random()<.5?-1:1):Math.sign(tx-90);
   let kx,ky;
+  if(Math.abs(tx-90)<=12&&Math.abs(idleX-90)<=12&&Math.random()<.8){   // shot down the middle and the keeper is in the middle: he stays put and catches it
+    return{kx:idleX+rnd(-2,2),ky:clamp(ty,126,146),dir:0,stay:true};
+  }
   if(Math.random()<.7){kx=tx+rnd(-8,8);ky=ty+rnd(-6,6)}            // guessed the right side (the game ends at the first goal, so the keeper is tuned a bit tougher)
   else{kx=90-side*rnd(14,34);ky=rnd(126,146)}                      // dived the wrong way
   kx=clamp(kx,60,120);ky=clamp(ky,126,146);
@@ -300,7 +315,7 @@ function buildScreens(){
    '<p class="tx dim">Да би добио/ла улазницу,<br> одиграј једну кратку игрицу!</p>'+
    '<button class="btn" id="bAccept" type="button">ПРИХВАТАМ</button>';
   $('sWin').innerHTML='<h2 class="h1">БРАВО!</h2><p class="tx">Успео/ла си да савладаш голмана и зато добијаш своју улазницу!</p>'+
-   '<div class="row"><button class="btn" id="bTicket" type="button">ПРИКАЖИ УЛАЗНИЦУ</button><button class="btn alt" id="bAgainW" type="button">ИГРАЈ ПОНОВО</button></div>';
+   '<div class="row"><button class="btn" id="bTicket" type="button">ПРЕУЗМИ УЛАЗНИЦУ</button><button class="btn alt" id="bAgainW" type="button">ИГРАЈ ПОНОВО</button></div>';
   $('sTicket').innerHTML='<div class="ticket" id="tkt"><canvas class="tk-ball" id="tkBall" aria-hidden="true"></canvas>'+
    '<div class="tk-main"><h2 class="tk">УЛАЗНИЦА</h2>'+
    '<div class="tg"><span class="tl">ДАТУМ</span><span class="tv">'+CFG.date+'</span></div>'+
@@ -420,20 +435,29 @@ function update(dt){
 }
 
 // draw
-function stand(x,y){
+function stand(x,y,up,ty){
+  if(up>0){   // catch: arms stretched up towards the ball, knees slightly bent
+    const h=ty<128?4:0;
+    R(x-3,y-26,6,2,HAIR);R(x-3,y-24,6,6,SKIN);R(x-2,y-22,1,1,'#111');R(x+1,y-22,1,1,'#111');R(x-1,y-20,2,1,'#a33');R(x-6,y-18,12,9,'#ffe066');
+    R(x-9,y-19-4-h,3,10+h,'#ffe066');R(x+6,y-19-4-h,3,10+h,'#ffe066');R(x-10,y-27-4-h,4,5,'#ff4d6d');R(x+6,y-27-4-h,4,5,'#ff4d6d');
+    R(x-5,y-9,10,4,'#111');R(x-6,y-5,4,4,SKIN);R(x+2,y-5,4,4,SKIN);R(x-6,y-1,4,2,'#111');R(x+2,y-1,4,2,'#111');return;
+  }
   R(x-3,y-26,6,2,HAIR);R(x-3,y-24,6,6,SKIN);R(x-2,y-22,1,1,'#111');R(x+1,y-22,1,1,'#111');R(x-1,y-20,2,1,'#a33');R(x-6,y-18,12,9,'#ffe066');
   R(x-9,y-19,3,6,'#ffe066');R(x+6,y-19,3,6,'#ffe066');R(x-10,y-23,4,4,'#ff4d6d');R(x+6,y-23,4,4,'#ff4d6d');
   R(x-5,y-9,10,4,'#111');R(x-5,y-5,4,4,SKIN);R(x+1,y-5,4,4,SKIN);R(x-5,y-1,4,2,'#111');R(x+1,y-1,4,2,'#111');
 }
 function dive(x,y,d){
   const m=(ox,oy,w,h,c)=>R(d>0?x+ox:x-ox-w,y+oy,w,h,c);
-  m(-12,-3,6,7,'#111');m(-19,-2,7,3,SKIN);m(-22,-3,3,5,'#111');m(-7,-3,14,7,'#ffe066');
+  m(-9,-3,3,7,'#111');                                                   // shorts
+  m(-16,-3,7,3,SKIN);m(-20,-4,4,4,'#111');m(-16,1,7,3,SKIN);m(-20,1,4,4,'#111');   // upper leg and lower leg, both visible, with boots
+  m(-7,-3,14,7,'#ffe066');
   m(7,-6,6,2,HAIR);m(7,-4,6,5,SKIN);m(8,-3,1,1,'#111');m(11,-3,1,1,'#111');m(9,0,2,1,'#a33');m(6,-9,10,3,'#ffe066');m(16,-10,4,5,'#ff4d6d');m(6,3,8,3,'#ffe066');m(14,2,4,5,'#ff4d6d');
 }
 function drawKeeper(){
   if(shot&&(state==='flying'||state==='result'||state==='frustr')){
     const p=clamp((T-shotT-DIVE0)/DIVE,0,1);
     if(p<=0){stand(kStart,151);return}
+    if(shot.plan.stay){stand(kStart,151,Math.min(1,p*2.5)*(state==='result'&&shot.res!=='save'?0:1)||0,shot.ty);return}
     const e=ease(p),pl=shot.plan,fall=p>=1?Math.min(4,(T-shotT-DIVE0-DIVE)*20):0;
     dive(kStart+(pl.kx-kStart)*e,140+(pl.ky-140)*e-Math.sin(Math.PI*p)*5+fall,pl.dir);
   }else stand(idleX,151);
@@ -518,7 +542,7 @@ function draw(){
     const c=Math.floor(T*6)%2?'#ffd23f':'#ff6b6b',x=Math.round(aim.x),y=Math.round(aim.y);
     R(x-7,y,4,1,c);R(x+4,y,4,1,c);R(x,y-7,1,4,c);R(x,y+4,1,4,c);R(x-1,y-1,3,3,c);
   }
-  drawPlayer();
+  nameJob=null;drawPlayer();paintName();
 }
 // whole-number pixel scale keeps every 1px pitch line the same thickness on any phone
 function fit(){
